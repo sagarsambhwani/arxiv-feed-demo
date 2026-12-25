@@ -2,7 +2,7 @@
 
 A fast, keyboard-first arXiv paper reader with cached AI flashcards, grounding checks, hybrid ranking metadata, and an abstract-scoped Paper Assistant.
 
-> **Live Demo:** _[Live demo URL will be added after deployment]_
+> **Live Demo:** https://arxiv-feed-demo.vercel.app
 >
 > This public repository runs in **safe static demo mode** (`VITE_AI_API_URL` unset) using a frozen snapshot of **47 real arXiv papers** across 11 categories (`cs.AI`, `cs.LG`, `cs.CV`, `cs.CL`, `cs.RO`, `cs.HC`, `cs.CY`, `q-bio.NC`, `q-bio.QM`, `stat.AP`, `math.ST`). Favorites, skips, and feed preferences persist locally in `localStorage` for the single `Reader` profile, with zero external backend calls.
 
