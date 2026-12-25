@@ -1,0 +1,812 @@
+import type { RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  ContentTab,
+  FeedFilter,
+  FeedbackOrInteractionAction,
+  GroundingReport,
+  Paper,
+  PaperFlashcard,
+  UserProfile,
+} from '../types/paper';
+import { hasRemoteBackend } from '../services/paperAssistant';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  CopyIcon,
+  HeartIcon,
+  RefreshIcon,
+  SearchIcon,
+  SidebarIcon,
+  SkipIcon,
+  StarIcon,
+  ZapIcon,
+} from './Icons';
+import { MathText } from './MathText';
+
+interface PaperReaderProps {
+  profile: UserProfile;
+  paper: Paper | null;
+  paperIndex: number;
+  totalPapers: number;
+  isLoadingPapers: boolean;
+  isReranking?: boolean;
+  isOfflineSample: boolean;
+  isNetworkOffline?: boolean;
+  filter: FeedFilter;
+  favoritesCount: number;
+  contentTab: ContentTab;
+  flashcard: PaperFlashcard | null;
+  flashcardGrounding?: GroundingReport | null;
+  flashcardLoading: boolean;
+  flashcardError: string | null;
+  isStarred: boolean;
+  isSkipped: boolean;
+  canNavigate: boolean;
+  pendingRerank: boolean;
+  isMobile: boolean;
+  inert?: boolean;
+  sidebarCollapsed: boolean;
+  assistantOpen: boolean;
+  expandSidebarRef: RefObject<HTMLButtonElement | null>;
+  openAssistantRef: RefObject<HTMLButtonElement | null>;
+  openAssistantMobileRef: RefObject<HTMLButtonElement | null>;
+  onSelectTab: (tab: ContentTab) => void;
+  onRetryFlashcard: () => void;
+  onRetryLoad?: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onToggleStar: () => void;
+  onSkip: () => void;
+  onRerank: () => void;
+  onToggleFavoritesFilter: () => void;
+  onResetFilter: () => void;
+  onOpenSearch: () => void;
+  onSwitchProfile: () => void;
+  onOpenSidebar: () => void;
+  onOpenAssistant: (source: 'desktop' | 'mobileTop' | 'mobileBottom') => void;
+  onTrackSignal?: (paperId: string, action: FeedbackOrInteractionAction) => void;
+  onTrustFeedback?: (
+    paperId: string,
+    targetType: 'flashcard' | 'chat',
+    rating: 1 | -1,
+    reason?: string,
+    snippet?: string,
+  ) => void;
+  onAnnounce?: (message: string) => void;
+}
+
+function formatBreakdownTooltip(paper: Paper): string | undefined {
+  const b = paper.scoreBreakdown;
+  if (!b) return undefined;
+  const sem = typeof b.semantic === 'number' ? ` · Sem +${b.semantic}` : '';
+  const mom = typeof b.momentum === 'number' ? ` · Mom +${b.momentum}` : '';
+  return `Score ${paper.recommendationScore ?? 0}/100 · Topic +${b.topic} · Sim +${b.similarity}${sem}${mom} · Author +${b.author} · Recency +${b.recency} · Neg ${b.negative}`;
+}
+
+function buildBibtex(paper: Paper): string {
+  const year = paper.publishedAt?.slice(0, 4) || paper.publishedDate.slice(-4) || '2026';
+  const firstAuthor = paper.authors.split(',')[0]?.trim().split(/\s+/).pop() || 'author';
+  const key = `${firstAuthor.toLowerCase().replace(/[^a-z0-9]/g, '')}${year}_${paper.id.replace(/[^a-z0-9]/gi, '')}`;
+  return [
+    `@article{${key},`,
+    `  title={${paper.title}},`,
+    `  author={${paper.authors}},`,
+    `  journal={arXiv preprint arXiv:${paper.id}},`,
+    `  year={${year}},`,
+    `  url={https://arxiv.org/abs/${paper.id}}`,
+    `}`,
+  ].join('\n');
+}
+
+export function PaperReader({
+  profile,
+  paper,
+  paperIndex,
+  totalPapers,
+  isLoadingPapers,
+  isReranking = false,
+  isOfflineSample,
+  isNetworkOffline = false,
+  filter,
+  favoritesCount,
+  contentTab,
+  flashcard,
+  flashcardGrounding,
+  flashcardLoading,
+  flashcardError,
+  isStarred,
+  isSkipped,
+  canNavigate,
+  pendingRerank,
+  isMobile,
+  inert = false,
+  sidebarCollapsed,
+  assistantOpen,
+  expandSidebarRef,
+  openAssistantRef,
+  openAssistantMobileRef,
+  onSelectTab,
+  onRetryFlashcard,
+  onRetryLoad,
+  onPrevious,
+  onNext,
+  onToggleStar,
+  onSkip,
+  onRerank,
+  onToggleFavoritesFilter,
+  onResetFilter,
+  onOpenSearch,
+  onSwitchProfile: _onSwitchProfile,
+  onOpenSidebar,
+  onOpenAssistant,
+  onTrackSignal,
+  onTrustFeedback,
+  onAnnounce,
+}: PaperReaderProps) {
+  const mainRef = useRef<HTMLElement>(null);
+  const abstractTabRef = useRef<HTMLButtonElement>(null);
+  const flashcardTabRef = useRef<HTMLButtonElement>(null);
+  const bibtexTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [copiedBibtex, setCopiedBibtex] = useState(false);
+  const [fcRating, setFcRating] = useState<1 | -1 | null>(null);
+  const [fcFlagOpen, setFcFlagOpen] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    setFcRating(null);
+    setFcFlagOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [paper?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (bibtexTimerRef.current) clearTimeout(bibtexTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyBibtex = async () => {
+    if (!paper) return;
+    try {
+      await navigator.clipboard.writeText(buildBibtex(paper));
+      setCopiedBibtex(true);
+      onTrackSignal?.(paper.id, 'bibtex_copy');
+      onAnnounce?.('Copied BibTeX citation');
+      if (bibtexTimerRef.current) clearTimeout(bibtexTimerRef.current);
+      bibtexTimerRef.current = setTimeout(() => {
+        bibtexTimerRef.current = null;
+        setCopiedBibtex(false);
+      }, 1800);
+    } catch {
+      onAnnounce?.('Unable to copy BibTeX citation');
+    }
+  };
+
+  // Light horizontal swipe on phone to move between papers without hijacking vertical scroll
+  const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (!isMobile || event.touches.length !== 1) return;
+    touchStartRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  };
+
+  const handleTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (!isMobile || !touchStartRef.current || !canNavigate || event.changedTouches.length !== 1) {
+      return;
+    }
+    const dx = event.changedTouches[0].clientX - touchStartRef.current.x;
+    const dy = event.changedTouches[0].clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+    if (Math.abs(dx) > 68 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+      if (dx < 0) onNext();
+      else onPrevious();
+    }
+  };
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      event.stopPropagation();
+      const next: ContentTab = contentTab === 'abstract' ? 'flashcard' : 'abstract';
+      onSelectTab(next);
+      (next === 'abstract' ? abstractTabRef : flashcardTabRef).current?.focus();
+    }
+  };
+
+  const renderFlashcardBody = () => {
+    if (flashcardLoading) {
+      return (
+        <p className="flashcard-status" role="status" aria-live="polite">
+          Generating concise flashcard from abstract…
+        </p>
+      );
+    }
+
+    if (flashcardError) {
+      return (
+        <div className="flashcard-error" role="alert">
+          <p>{flashcardError}</p>
+          <button type="button" className="retry-btn" onClick={onRetryFlashcard}>
+            Retry
+          </button>
+        </div>
+      );
+    }
+
+    if (!flashcard) {
+      if (!hasRemoteBackend) {
+        return (
+          <p className="flashcard-status">
+            Static demo snapshot — pre-cached flashcards are included for featured papers. Switch
+            to the Abstract tab to read this paper&rsquo;s full abstract.
+          </p>
+        );
+      }
+      return (
+        <p className="flashcard-status">
+          Click Retry to generate a flashcard from this paper’s abstract.
+        </p>
+      );
+    }
+
+    const optionalRows = [
+      { label: 'Problem', value: flashcard.problem },
+      { label: 'Approach', value: flashcard.approach },
+      { label: 'Key Finding', value: flashcard.key_finding },
+      { label: 'Limitations', value: flashcard.limitations },
+    ];
+    const visibleRows = optionalRows.filter((row): row is { label: string; value: string } =>
+      Boolean(row.value),
+    );
+    const omittedCount = optionalRows.length - visibleRows.length;
+
+    return (
+      <div className="flashcard-body">
+        <div className="flashcard-tldr">{flashcard.tldr}</div>
+
+        {visibleRows.map((row) => (
+          <div key={row.label} className="flashcard-row">
+            <h3 className="flashcard-label">{row.label}</h3>
+            <p className="flashcard-value">{row.value}</p>
+          </div>
+        ))}
+
+        {omittedCount > 0 && (
+          <p className="flashcard-note">
+            {omittedCount} optional field{omittedCount > 1 ? 's' : ''} omitted (not stated in
+            abstract).
+          </p>
+        )}
+
+        {paper && (
+          <div className="trust-bar" role="group" aria-label="Flashcard accuracy check and feedback">
+            {flashcardGrounding && (
+              <span
+                className={`grounding-pill ${flashcardGrounding.status === 'caution' ? 'is-caution' : 'is-verified'}`}
+                title={`Lexical overlap: ${Math.round(flashcardGrounding.lexicalOverlap * 100)}% · Checked ${flashcardGrounding.checkedNumbers} number(s)`}
+              >
+                {flashcardGrounding.status === 'caution' && flashcardGrounding.unverifiedNumbers.length > 0
+                  ? `Check numbers: ${flashcardGrounding.unverifiedNumbers.join(', ')}`
+                  : flashcardGrounding.checkedNumbers > 0
+                    ? `Numbers verified (${flashcardGrounding.checkedNumbers})`
+                    : `${Math.round(flashcardGrounding.lexicalOverlap * 100)}% abstract match`}
+              </span>
+            )}
+            <div className="trust-actions">
+              <button
+                type="button"
+                className={`trust-btn ${fcRating === 1 ? 'is-selected' : ''}`}
+                aria-pressed={fcRating === 1}
+                onClick={() => {
+                  setFcRating(1);
+                  setFcFlagOpen(false);
+                  onTrustFeedback?.(paper.id, 'flashcard', 1, 'Helpful', flashcard.tldr);
+                  onAnnounce?.('Marked flashcard as helpful');
+                }}
+              >
+                Helpful
+              </button>
+              <button
+                type="button"
+                className={`trust-btn ${fcRating === -1 ? 'is-flagged' : ''}`}
+                aria-pressed={fcRating === -1}
+                onClick={() => setFcFlagOpen((prev) => !prev)}
+              >
+                Flag
+              </button>
+            </div>
+            {fcFlagOpen && (
+              <div className="trust-reasons">
+                {(['Hallucinated', 'Missed detail', 'Too verbose'] as const).map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    className="trust-reason-chip"
+                    onClick={() => {
+                      setFcRating(-1);
+                      setFcFlagOpen(false);
+                      onTrustFeedback?.(paper.id, 'flashcard', -1, reason, flashcard.tldr);
+                      onAnnounce?.(`Flagged flashcard: ${reason}`);
+                    }}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const badgeText =
+    contentTab === 'abstract'
+      ? 'Verbatim · 0 AI tokens'
+      : flashcardLoading
+        ? 'Generating…'
+        : flashcard
+          ? 'Cached flashcard'
+          : hasRemoteBackend
+            ? 'On-demand AI'
+            : 'Abstract only';
+
+  return (
+    <main ref={mainRef} className="main-content" inert={inert ? true : undefined}>
+      {/* Mobile Header Bar */}
+      {isMobile ? (
+        <div className="mobile-top-bar">
+          <div className="mobile-top-left">
+            <button
+              ref={expandSidebarRef}
+              type="button"
+              className="icon-btn icon-btn--subtle icon-btn--sm"
+              aria-label="Open menu"
+              aria-controls="sidebar-panel"
+              aria-expanded={!sidebarCollapsed}
+              onClick={onOpenSidebar}
+            >
+              <SidebarIcon />
+            </button>
+            <div
+              className="mobile-profile-chip"
+              aria-label={`Active profile: ${profile.name}`}
+            >
+              <span className="profile-avatar" aria-hidden="true">
+                {profile.initial}
+              </span>
+              <span>{profile.name}</span>
+            </div>
+          </div>
+
+          <div className="mobile-top-right">
+            <button
+              type="button"
+              className="icon-btn icon-btn--subtle icon-btn--sm"
+              aria-label="Search papers"
+              onClick={onOpenSearch}
+            >
+              <SearchIcon width={18} height={18} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn icon-btn--subtle icon-btn--sm favorites-btn ${filter === 'favorites' ? 'is-active' : ''}`}
+              aria-label={`Favorites (${favoritesCount})`}
+              aria-pressed={filter === 'favorites'}
+              onClick={onToggleFavoritesFilter}
+            >
+              <HeartIcon filled={filter === 'favorites'} width={18} height={18} />
+              {favoritesCount > 0 && (
+                <span className="favorites-badge" aria-hidden="true">
+                  {favoritesCount}
+                </span>
+              )}
+            </button>
+            <button
+              ref={openAssistantRef}
+              type="button"
+              className="mobile-ask-chip"
+              aria-label="Open Paper Assistant"
+              aria-controls="assistant-panel"
+              aria-expanded={assistantOpen}
+              onClick={() => onOpenAssistant('mobileTop')}
+            >
+              <ZapIcon width={16} height={16} />
+              <span>Ask</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        (sidebarCollapsed || !assistantOpen) && (
+          <div className="main-top-controls">
+            {sidebarCollapsed ? (
+              <button
+                ref={expandSidebarRef}
+                type="button"
+                className="icon-btn icon-btn--subtle"
+                aria-label="Expand sidebar"
+                aria-controls="sidebar-panel"
+                aria-expanded="false"
+                onClick={onOpenSidebar}
+              >
+                <SidebarIcon />
+              </button>
+            ) : (
+              <span />
+            )}
+
+            {!assistantOpen && (
+              <button
+                ref={openAssistantRef}
+                type="button"
+                className="reopen-assistant-btn"
+                aria-label="Open Paper Assistant"
+                aria-controls="assistant-panel"
+                aria-expanded="false"
+                onClick={() => onOpenAssistant('desktop')}
+              >
+                <ZapIcon />
+                <span>Paper Assistant</span>
+              </button>
+            )}
+          </div>
+        )
+      )}
+
+      <div
+        className="paper-column"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        {(isOfflineSample ||
+          isNetworkOffline ||
+          pendingRerank ||
+          isReranking ||
+          (!isLoadingPapers && totalPapers > 0)) && (
+          <div className="feed-status-strip">
+            <span className="feed-position">
+              {isLoadingPapers
+                ? 'Loading live papers…'
+                : `${filter === 'favorites' ? 'Favorites' : `${profile.name}’s feed`} · ${paperIndex + 1} / ${totalPapers}`}
+            </span>
+
+            <div className="feed-status-actions">
+              {(isOfflineSample || isNetworkOffline) && (
+                <span className="offline-pill" role="status">
+                  <span>{isNetworkOffline ? 'You’re offline' : 'Offline sample'}</span>
+                  {onRetryLoad && (
+                    <button
+                      type="button"
+                      className="offline-retry-btn"
+                      disabled={isLoadingPapers || isReranking}
+                      onClick={onRetryLoad}
+                    >
+                      Retry
+                    </button>
+                  )}
+                </span>
+              )}
+              {(pendingRerank || isReranking) && (
+                <button
+                  type="button"
+                  className="rerank-chip"
+                  disabled={isReranking}
+                  onClick={onRerank}
+                >
+                  <RefreshIcon width={13} height={13} />
+                  <span>{isReranking ? 'Re-ranking…' : 'Re-rank feed'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isLoadingPapers ? (
+          <>
+            <div className="paper-card skeleton-card" aria-busy="true" aria-label="Loading paper">
+              <div className="skeleton-line skeleton-line--sm skeleton-center" />
+              <div className="skeleton-line skeleton-line--lg skeleton-center" />
+              <div className="skeleton-line skeleton-line--md skeleton-center" />
+            </div>
+            <div className="paper-card paper-description-card skeleton-card" aria-hidden="true">
+              <div className="skeleton-line skeleton-line--sm" />
+              <div className="skeleton-line" />
+              <div className="skeleton-line" />
+              <div className="skeleton-line skeleton-line--md" />
+              <div className="skeleton-line" />
+              <div className="skeleton-line skeleton-line--sm" />
+            </div>
+          </>
+        ) : paper ? (
+          <>
+            {/* Deterministic Standard ArXiv Header Card */}
+            <header className="paper-card paper-title-card">
+              <div className="paper-meta-row">
+                <span className="paper-category-pill">{paper.category}</span>
+                <span className="paper-meta">{paper.publishedDate}</span>
+                <span className="paper-meta-group">
+                  <span className="paper-meta" aria-hidden="true">
+                    ·
+                  </span>
+                  <a
+                    className="paper-link"
+                    href={`https://arxiv.org/abs/${paper.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${paper.arxivId} on arXiv (opens in a new tab)`}
+                  >
+                    {paper.arxivId}
+                  </a>
+                </span>
+                <span className="paper-meta-group">
+                  <span className="paper-meta" aria-hidden="true">
+                    ·
+                  </span>
+                  <a
+                    className="paper-link"
+                    href={`https://arxiv.org/pdf/${paper.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open PDF for ${paper.title} (opens in a new tab)`}
+                    onClick={() => onTrackSignal?.(paper.id, 'pdf_open')}
+                  >
+                    PDF
+                  </a>
+                </span>
+                <span className="paper-meta-group">
+                  <span className="paper-meta" aria-hidden="true">
+                    ·
+                  </span>
+                  <a
+                    className="paper-link"
+                    href={
+                      paper.hasHtml === false
+                        ? `https://ar5iv.labs.arxiv.org/html/${paper.id}`
+                        : `https://arxiv.org/html/${paper.id}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={
+                      paper.hasHtml === false
+                        ? 'arXiv native HTML unavailable — open ar5iv fallback'
+                        : 'Open HTML version (if available on arXiv)'
+                    }
+                    aria-label={
+                      paper.hasHtml === false
+                        ? `Open ar5iv HTML fallback for ${paper.title} (opens in a new tab)`
+                        : `Open HTML version for ${paper.title} (opens in a new tab)`
+                    }
+                    onClick={() => onTrackSignal?.(paper.id, 'html_open')}
+                  >
+                    {paper.hasHtml === false ? 'ar5iv' : 'HTML'}
+                  </a>
+                </span>
+                <span className="paper-meta-group">
+                  <span className="paper-meta" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    className="paper-link-btn"
+                    aria-label="Copy BibTeX citation"
+                    onClick={() => void handleCopyBibtex()}
+                  >
+                    {copiedBibtex ? (
+                      <>
+                        <CheckIcon width={13} height={13} />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <CopyIcon width={13} height={13} />
+                        <span>BibTeX</span>
+                      </>
+                    )}
+                  </button>
+                </span>
+              </div>
+
+              <h1 className="paper-title">{paper.title}</h1>
+              <p className="paper-meta">{paper.authors}</p>
+              {paper.recommendationReason && (
+                <p
+                  className={`recommendation-pill ${paper.isExplore ? 'is-explore' : ''}`}
+                  title={formatBreakdownTooltip(paper)}
+                  aria-label={`Recommended because: ${paper.recommendationReason}`}
+                >
+                  {paper.recommendationReason}
+                  {typeof paper.hfUpvotes === 'number' && paper.hfUpvotes >= 5 && (
+                    <span className="momentum-tag"> · ▲ {paper.hfUpvotes}</span>
+                  )}
+                </p>
+              )}
+            </header>
+
+            {/* Main Card: Instant Abstract | Lazy Cached Flashcard */}
+            <article className="paper-card paper-description-card">
+              <div className="content-card-header">
+                <div className="segmented-tabs" role="tablist" aria-label="Paper content view">
+                  <button
+                    ref={abstractTabRef}
+                    id="tab-abstract"
+                    type="button"
+                    role="tab"
+                    aria-selected={contentTab === 'abstract'}
+                    aria-controls="panel-abstract"
+                    tabIndex={contentTab === 'abstract' ? 0 : -1}
+                    className={`seg-tab ${contentTab === 'abstract' ? 'is-active' : ''}`}
+                    onClick={() => onSelectTab('abstract')}
+                    onKeyDown={handleTabKeyDown}
+                  >
+                    Abstract
+                  </button>
+                  <button
+                    ref={flashcardTabRef}
+                    id="tab-flashcard"
+                    type="button"
+                    role="tab"
+                    aria-selected={contentTab === 'flashcard'}
+                    aria-controls="panel-flashcard"
+                    tabIndex={contentTab === 'flashcard' ? 0 : -1}
+                    className={`seg-tab ${contentTab === 'flashcard' ? 'is-active' : ''}`}
+                    onClick={() => onSelectTab('flashcard')}
+                    onKeyDown={handleTabKeyDown}
+                  >
+                    Flashcard
+                  </button>
+                </div>
+
+                <span className="cache-badge">{badgeText}</span>
+              </div>
+
+              <div
+                id="panel-abstract"
+                role="tabpanel"
+                aria-labelledby="tab-abstract"
+                hidden={contentTab !== 'abstract'}
+                className="paper-abstract"
+              >
+                <h2 className="visually-hidden">Abstract</h2>
+                {paper.abstract.map((paragraph, idx) => (
+                  <p key={idx}>
+                    <MathText text={paragraph} />
+                  </p>
+                ))}
+              </div>
+
+              <div
+                id="panel-flashcard"
+                role="tabpanel"
+                aria-labelledby="tab-flashcard"
+                hidden={contentTab !== 'flashcard'}
+              >
+                <h2 className="visually-hidden">Flashcard</h2>
+                {renderFlashcardBody()}
+              </div>
+            </article>
+
+            {/* Desktop Action Controls */}
+            {!isMobile && (
+              <div className="action-controls" role="group" aria-label="Paper actions">
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--neutral"
+                  aria-label="Previous paper (ArrowLeft)"
+                  title="Previous (←)"
+                  disabled={!canNavigate}
+                  onClick={onPrevious}
+                >
+                  <ArrowLeftIcon />
+                </button>
+
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn--neutral ${isSkipped ? 'is-skipped' : ''}`}
+                  aria-label={isSkipped ? 'Paper marked as not interested' : 'Not interested / skip paper (x)'}
+                  title="Skip (x)"
+                  onClick={onSkip}
+                >
+                  <SkipIcon />
+                </button>
+
+                <button
+                  type="button"
+                  className={`icon-btn icon-btn--neutral ${isStarred ? 'is-starred' : ''}`}
+                  aria-label={isStarred ? 'Remove paper from favorites (s)' : 'Save paper to favorites (s)'}
+                  aria-pressed={isStarred}
+                  title="Star (s)"
+                  onClick={onToggleStar}
+                >
+                  <StarIcon filled={isStarred} />
+                </button>
+
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--neutral"
+                  aria-label="Next paper (ArrowRight)"
+                  title="Next (→)"
+                  disabled={!canNavigate}
+                  onClick={onNext}
+                >
+                  <ArrowRightIcon />
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <section className="paper-card paper-empty-card">
+            <h1 className="paper-title">
+              {filter === 'favorites'
+                ? `No Favorites for ${profile.name} Yet`
+                : 'No Papers Match This Filter'}
+            </h1>
+            <p className="paper-meta">
+              {filter === 'favorites'
+                ? `Star papers in ${profile.name}’s feed to keep them here permanently and sharpen recommendations.`
+                : 'Switch back to All categories or Feed to browse available papers.'}
+            </p>
+            <button type="button" className="nav-pill is-active empty-cta" onClick={onResetFilter}>
+              Back to Feed
+            </button>
+          </section>
+        )}
+      </div>
+
+      {/* Mobile Sticky Bottom Thumb Bar */}
+      {isMobile && paper && !isLoadingPapers && (
+        <div className="mobile-bottom-bar" role="group" aria-label="Paper actions">
+          <button
+            type="button"
+            className="icon-btn icon-btn--neutral"
+            aria-label="Previous paper"
+            disabled={!canNavigate}
+            onClick={onPrevious}
+          >
+            <ArrowLeftIcon />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn icon-btn--neutral ${isSkipped ? 'is-skipped' : ''}`}
+            aria-label="Not interested / skip paper"
+            onClick={onSkip}
+          >
+            <SkipIcon />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn icon-btn--neutral ${isStarred ? 'is-starred' : ''}`}
+            aria-label={isStarred ? 'Remove paper from favorites' : 'Save paper to favorites'}
+            aria-pressed={isStarred}
+            onClick={onToggleStar}
+          >
+            <StarIcon filled={isStarred} />
+          </button>
+
+          <button
+            ref={openAssistantMobileRef}
+            type="button"
+            className="mobile-ask-primary"
+            aria-label="Open Paper Assistant"
+            aria-controls="assistant-panel"
+            aria-expanded={assistantOpen}
+            onClick={() => onOpenAssistant('mobileBottom')}
+          >
+            <ZapIcon width={17} height={17} />
+            <span>Ask AI</span>
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn icon-btn--neutral"
+            aria-label="Next paper"
+            disabled={!canNavigate}
+            onClick={onNext}
+          >
+            <ArrowRightIcon />
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
