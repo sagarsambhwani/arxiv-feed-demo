@@ -196,6 +196,51 @@ async function fetchWithTimeout(
   }
 }
 
+const DEMO_CACHED_ANSWERS: Record<
+  string,
+  Record<string, { reply: string; source: AiReplySource; presetKey: string }>
+> = {
+  '2612.29408': {
+    'summarize paper': {
+      presetKey: 'summarize',
+      source: 'flashcard_reuse',
+      reply: [
+        '**TL;DR:** AutoCV-Bench evaluates frontier models on autonomously engineering deployable computer vision systems across **46** application-level problems in **6** domains.',
+        '- **Problem:** Direct visual inference by frontier models is unreliable on precision-demanding tasks and costly at scale.',
+        '- **Approach:** Tests **4** frontier models as an **Independent CV Agent** (end-to-end engineering) and as a **CV Expert** guiding a fixed coding agent, each with a human expert reference and compute budget.',
+        '- **Key finding:** Models surpass the coding-agent baseline and reach human references on average; delegation lifts scores from **68.9** to **69.5** at **59%** lower token cost.',
+        '- **Limitations:** Hidden shifts, noisy labels, and trained multi-model pipelines remain hard.',
+      ].join('\n'),
+    },
+    'key contribution': {
+      presetKey: 'key_contribution',
+      source: 'qa_cache',
+      reply: [
+        'Shifts frontier models from *direct visual predictors* to **autonomous computer vision engineers** that inspect data, masks, and error overlays to build dedicated vision pipelines.',
+        '- Introduces **AutoCV-Bench** (**46** real-world CV problems across **6** domains with human expert references and compute budgets).',
+        '- Shows setting-dependent leaders: **Claude Fable 5.2** leads Independent CV Agent, while **Gemini 4 Neon** leads CV Expert (**68.9 → 69.5**, **59%** fewer tokens).',
+      ].join('\n'),
+    },
+    limitations: {
+      presetKey: 'limitations',
+      source: 'qa_cache',
+      reply: [
+        'Even though **75%** of lower-performing runs select a suitable specialist family, performance hinges on problem formulation, visual representations, spatial decomposition, and adaptation.',
+        'Persistent gaps noted in the abstract:',
+        '- **Hidden shifts**',
+        '- **Noisy labels**',
+        '- **Trained multi-model pipelines**',
+        '',
+        '*Check the PDF/HTML links for full failure modes and ablations.*',
+      ].join('\n'),
+    },
+  },
+};
+
+export function hasDemoCachedAnswer(paperId: string, prompt: string): boolean {
+  return Boolean(DEMO_CACHED_ANSWERS[paperId]?.[prompt.trim().toLowerCase()]);
+}
+
 function formatGroundingNote(paper: Paper): string {
   const g = paper.flashcardGrounding;
   if (!g) return '\n\n*Demo mode — static snapshot grounded in this paper’s abstract.*';
@@ -618,6 +663,18 @@ export async function askPaperAssistant(
         typeof data.lastCallCostCredits === 'number' ? data.lastCallCostCredits : undefined,
       grounding: data.grounding ?? null,
       quota: parseQuota(data.quota),
+    };
+  }
+
+  const cached = DEMO_CACHED_ANSWERS[paper.id]?.[question.trim().toLowerCase()];
+  if (cached) {
+    return {
+      reply: cached.reply,
+      source: cached.source,
+      presetKey: cached.presetKey,
+      costCredits: 0,
+      grounding: paper.flashcardGrounding ?? null,
+      quota: null,
     };
   }
 

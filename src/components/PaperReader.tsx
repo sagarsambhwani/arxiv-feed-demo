@@ -16,6 +16,7 @@ import {
   CheckIcon,
   CopyIcon,
   HeartIcon,
+  PaperStackIcon,
   RefreshIcon,
   SearchIcon,
   SidebarIcon,
@@ -353,7 +354,7 @@ export function PaperReader({
   return (
     <main ref={mainRef} className="main-content" inert={inert ? true : undefined}>
       {/* Mobile Header Bar */}
-      {isMobile ? (
+      {isMobile && (
         <div className="mobile-top-bar">
           <div className="mobile-top-left">
             <button
@@ -415,41 +416,6 @@ export function PaperReader({
             </button>
           </div>
         </div>
-      ) : (
-        (sidebarCollapsed || !assistantOpen) && (
-          <div className="main-top-controls">
-            {sidebarCollapsed ? (
-              <button
-                ref={expandSidebarRef}
-                type="button"
-                className="icon-btn icon-btn--subtle"
-                aria-label="Expand sidebar"
-                aria-controls="sidebar-panel"
-                aria-expanded="false"
-                onClick={onOpenSidebar}
-              >
-                <SidebarIcon />
-              </button>
-            ) : (
-              <span />
-            )}
-
-            {!assistantOpen && (
-              <button
-                ref={openAssistantRef}
-                type="button"
-                className="reopen-assistant-btn"
-                aria-label="Open Paper Assistant"
-                aria-controls="assistant-panel"
-                aria-expanded="false"
-                onClick={() => onOpenAssistant('desktop')}
-              >
-                <ZapIcon />
-                <span>Paper Assistant</span>
-              </button>
-            )}
-          </div>
-        )
       )}
 
       <div
@@ -457,17 +423,35 @@ export function PaperReader({
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        {(isOfflineSample ||
+        {((!isMobile && (sidebarCollapsed || !assistantOpen)) ||
+          isOfflineSample ||
           isNetworkOffline ||
           pendingRerank ||
           isReranking ||
           (!isLoadingPapers && totalPapers > 0)) && (
           <div className="feed-status-strip">
-            <span className="feed-position">
-              {isLoadingPapers
-                ? 'Loading live papers…'
-                : `${filter === 'favorites' ? 'Favorites' : `${profile.name}’s feed`} · ${paperIndex + 1} / ${totalPapers}`}
-            </span>
+            <div className="feed-status-left">
+              {!isMobile && sidebarCollapsed && (
+                <button
+                  ref={expandSidebarRef}
+                  type="button"
+                  className="icon-btn icon-btn--subtle icon-btn--sm"
+                  aria-label="Expand sidebar"
+                  aria-controls="sidebar-panel"
+                  aria-expanded="false"
+                  onClick={onOpenSidebar}
+                >
+                  <SidebarIcon width={18} height={18} />
+                </button>
+              )}
+              {(isLoadingPapers || totalPapers > 0) && (
+                <span className="feed-position">
+                  {isLoadingPapers
+                    ? 'Loading live papers…'
+                    : `${filter === 'favorites' ? 'Favorites' : `${profile.name}’s feed`} · ${paperIndex + 1} / ${totalPapers}`}
+                </span>
+              )}
+            </div>
 
             <div className="feed-status-actions">
               {(isOfflineSample || isNetworkOffline) && (
@@ -494,6 +478,20 @@ export function PaperReader({
                 >
                   <RefreshIcon width={13} height={13} />
                   <span>{isReranking ? 'Re-ranking…' : 'Re-rank feed'}</span>
+                </button>
+              )}
+              {!isMobile && !assistantOpen && (
+                <button
+                  ref={openAssistantRef}
+                  type="button"
+                  className="reopen-assistant-btn reopen-assistant-btn--compact"
+                  aria-label="Open Paper Assistant"
+                  aria-controls="assistant-panel"
+                  aria-expanded="false"
+                  onClick={() => onOpenAssistant('desktop')}
+                >
+                  <PaperStackIcon width={16} height={16} />
+                  <span>Paper Assistant</span>
                 </button>
               )}
             </div>

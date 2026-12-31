@@ -1,19 +1,18 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { hasRemoteBackend } from '../services/paperAssistant';
+import { hasDemoCachedAnswer, hasRemoteBackend } from '../services/paperAssistant';
 import type { ChatMessage, Paper, QuotaSnapshot, SavedQaItem } from '../types/paper';
 import { isCancelledChatMessage, isErrorChatMessage } from '../utils/chatStorage';
 import {
   ArrowUpIcon,
   CheckIcon,
   CloseIcon,
-  CodeIcon,
   CopyIcon,
+  PaperStackIcon,
   PlusIcon,
   RefreshIcon,
   StopIcon,
-  ZapIcon,
 } from './Icons';
 import { MarkdownText } from './MarkdownText';
 import { QuotaPill } from './QuotaPill';
@@ -235,7 +234,7 @@ export function PaperAssistant({
       <div className="ai-header">
         <div className="ai-header-top">
           <div className="ai-header-title-group">
-            <ZapIcon className="ai-header-icon" width={18} height={18} />
+            <PaperStackIcon className="ai-header-icon" width={20} height={20} />
             <h2 id={titleId} className="ai-header-title">
               Paper Assistant
             </h2>
@@ -266,15 +265,16 @@ export function PaperAssistant({
         </div>
 
         <div className="ai-header-meta">
-          <span className="ai-scope-badge" title="Answers are grounded strictly in the paper abstract">
-            Abstract
-          </span>
-          {!hasRemoteBackend && (
+          {!hasRemoteBackend ? (
             <span
-              className="demo-notice-pill"
+              className="ai-header-subtitle"
               title="Offline snapshot using cached flashcards, abstracts, and grounding metadata"
             >
-              Demo mode - static snapshot
+              Static demo · Answers from cached abstract
+            </span>
+          ) : (
+            <span className="ai-scope-badge" title="Answers are grounded strictly in the paper abstract">
+              Abstract
             </span>
           )}
           {quota && effectiveRemaining !== null && (
@@ -306,7 +306,7 @@ export function PaperAssistant({
         title={paper ? `${paper.title} (${paper.arxivId})` : ''}
       >
         <span className="paper-context-text">
-          {paper ? `Paper: ${paper.title}` : 'Select a paper to ask questions'}
+          {paper ? paper.title : 'Select a paper to ask questions'}
         </span>
       </div>
 
@@ -354,12 +354,38 @@ export function PaperAssistant({
         )}
 
         {messages.length === 0 && paper && !isLoading && !showSaved && (
-          <div className="ai-response">
-            <ZapIcon className="ai-response-icon" width={16} height={16} />
-            <p className="ai-response-text">
-              Ask me anything about <strong>{paper.title}</strong>—methodology, results, or
-              what the abstract leaves out.
-            </p>
+          <div className="ai-empty-state">
+            <p className="ai-empty-intro">Pick a quick question or type your own below:</p>
+            <div className="ai-starter-list" role="group" aria-label="Suggested questions">
+              {suggestedPrompts.map((prompt) => {
+                const badge = getPromptBadge(prompt);
+                const isDemoCached = !hasRemoteBackend && hasDemoCachedAnswer(paper.id, prompt);
+                return (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="ai-starter-btn"
+                    disabled={isLoading || Boolean(badge?.isBlocked)}
+                    onClick={() => handlePromptClick(prompt)}
+                  >
+                    <span>{prompt}</span>
+                    {isDemoCached ? (
+                      <span className="ai-starter-badge">Cached</span>
+                    ) : badge ? (
+                      <span
+                        className={`chip-cost-badge ${badge.isFree ? 'is-free' : badge.isBlocked ? 'is-blocked' : ''}`}
+                      >
+                        {badge.label}
+                      </span>
+                    ) : (
+                      <span className="ai-starter-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -427,7 +453,7 @@ export function PaperAssistant({
 
             return (
               <div key={msg.id} className="ai-response">
-                <ZapIcon className="ai-response-icon" width={16} height={16} />
+                <PaperStackIcon className="ai-response-icon" width={16} height={16} />
                 <div className="ai-response-body">
                   <MarkdownText content={msg.content} />
                   <div className="ai-msg-actions">
@@ -524,7 +550,7 @@ export function PaperAssistant({
 
         {isLoading && (
           <div className="ai-response" aria-hidden="false">
-            <ZapIcon className="ai-response-icon" width={16} height={16} />
+            <PaperStackIcon className="ai-response-icon" width={16} height={16} />
             <p className="ai-response-text ai-thinking">Reading paper abstract…</p>
           </div>
         )}
@@ -533,29 +559,31 @@ export function PaperAssistant({
       </div>
 
       <div className="ai-footer">
-        <div className="prompt-chips" role="group" aria-label="Suggested questions">
-          {suggestedPrompts.map((prompt) => {
-            const badge = getPromptBadge(prompt);
-            return (
-              <button
-                key={prompt}
-                type="button"
-                className="prompt-chip"
-                disabled={!paper || isLoading || Boolean(badge?.isBlocked)}
-                onClick={() => handlePromptClick(prompt)}
-              >
-                <span>{prompt}</span>
-                {badge && (
-                  <span
-                    className={`chip-cost-badge ${badge.isFree ? 'is-free' : badge.isBlocked ? 'is-blocked' : ''}`}
-                  >
-                    {badge.label}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {messages.length > 0 && (
+          <div className="prompt-chips" role="group" aria-label="Follow-up questions">
+            {suggestedPrompts.map((prompt) => {
+              const badge = getPromptBadge(prompt);
+              return (
+                <button
+                  key={prompt}
+                  type="button"
+                  className="prompt-chip"
+                  disabled={!paper || isLoading || Boolean(badge?.isBlocked)}
+                  onClick={() => handlePromptClick(prompt)}
+                >
+                  <span>{prompt}</span>
+                  {badge && (
+                    <span
+                      className={`chip-cost-badge ${badge.isFree ? 'is-free' : badge.isBlocked ? 'is-blocked' : ''}`}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <form ref={formRef} className="ai-composer" onSubmit={handleSubmit}>
           <label htmlFor={inputId} className="visually-hidden">
@@ -569,7 +597,7 @@ export function PaperAssistant({
             placeholder={
               isQuotaDepleted
                 ? `Daily AI limit reached (resets in ${resetsIn}). Cached presets, flashcards & abstracts are still free.`
-                : 'Ask a question about this paper...'
+                : 'Ask about methods, results, or limits…'
             }
             value={draft}
             disabled={!paper || isQuotaDepleted}
@@ -579,23 +607,9 @@ export function PaperAssistant({
 
           <div className="ai-composer-toolbar">
             <div className="ai-composer-tools">
-              <button
-                type="button"
-                className="icon-btn icon-btn--subtle icon-btn--sm"
-                aria-label="Insert equation or method question"
-                title="Ask about method & math"
-                disabled={!paper || isLoading}
-                onClick={() =>
-                  setDraft((prev) =>
-                    prev
-                      ? `${prev} Explain the method and key equations.`
-                      : 'Explain the method and key equations.',
-                  )
-                }
-              >
-                <CodeIcon width={18} height={18} />
-              </button>
-              <span className="composer-hint">Grounded in abstract</span>
+              <span className="composer-hint">
+                {hasRemoteBackend ? 'Grounded in abstract' : '0 tokens · Enter to send'}
+              </span>
             </div>
 
             {isLoading ? (

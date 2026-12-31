@@ -223,3 +223,17 @@ export function UndoIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PaperStackIcon(props: IconProps) {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" aria-hidden="true" {...props}>
+      <g transform="translate(8 19)">
+        <rect x="0" y="-13.5" width="9" height="13.5" rx="1.1" fill="#E83E8C" transform="rotate(-28)" />
+        <rect x="0" y="-13.5" width="9" height="13.5" rx="1.1" fill="#EA7832" transform="rotate(-14)" />
+        <rect x="0" y="-13.5" width="9" height="13.5" rx="1.1" fill="#5AB9EA" />
+        <rect x="0" y="-13.5" width="9" height="13.5" rx="1.1" fill="#6BBF64" transform="rotate(14)" />
+        <rect x="0" y="-13.5" width="9" height="13.5" rx="1.1" fill="#FDE15B" transform="rotate(28)" />
+      </g>
+    </svg>
+  );
+}
