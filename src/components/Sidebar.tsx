@@ -184,9 +184,6 @@ export function Sidebar({
               </option>
             ))}
           </select>
-          <span className="sidebar-select-caret" aria-hidden="true">
-            ▾
-          </span>
         </div>
       </div>
 

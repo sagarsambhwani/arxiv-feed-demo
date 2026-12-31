@@ -2463,10 +2463,9 @@ textarea {
 }
 
 .sidebar-select {
-  appearance: none;
   inline-size: 100%;
   min-block-size: 36px;
-  padding: 6px 28px 6px 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-200);
   border: 1px solid var(--border-default);
   background-color: var(--bg-default);
@@ -2485,16 +2484,6 @@ textarea {
 .sidebar-select:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-}
-
-.sidebar-select-caret {
-  position: absolute;
-  inset-inline-end: 10px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-  color: var(--text-secondary);
-  font-size: 12px;
 }
 
 .recommendation-pill--btn {
