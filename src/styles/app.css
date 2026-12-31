@@ -57,12 +57,60 @@ textarea {
   grid-template-columns: minmax(0, 1fr) 320px;
 }
 
+.app-shell.is-assistant-expanded {
+  grid-template-columns: 220px minmax(0, 1fr) min(440px, 38vw);
+}
+
+.app-shell.is-sidebar-collapsed.is-assistant-expanded {
+  grid-template-columns: minmax(0, 1fr) min(440px, 38vw);
+}
+
 .app-shell.is-assistant-closed {
   grid-template-columns: 220px minmax(0, 1fr);
 }
 
 .app-shell.is-sidebar-collapsed.is-assistant-closed {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Subtle 6px hover-only arrowless scrollbars (Chromium/Safari vs Firefox) */
+:is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea)::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+:is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea)::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea)::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+:is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea)::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: var(--radius-full);
+}
+
+:is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea):is(:hover, :focus, :focus-within)::-webkit-scrollbar-thumb {
+  background-color: rgba(128, 128, 128, 0.38);
+}
+
+:is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea)::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(128, 128, 128, 0.58);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea) {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  :is(.main-content, .ai-thread, .sidebar, .queue-list, .ai-textarea):is(:hover, :focus, :focus-within) {
+    scrollbar-color: rgba(128, 128, 128, 0.38) transparent;
+  }
 }
 
 /* Left Sidebar */
@@ -732,28 +780,40 @@ textarea {
   cursor: not-allowed;
 }
 
-.ai-composer {
+.ai-composer-stack {
   display: flex;
   flex-direction: column;
+  gap: 5px;
+}
+
+.ai-composer {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
   gap: var(--space-200);
-  padding: var(--space-300) var(--space-400);
+  min-inline-size: 0;
+  padding: 6px 8px 6px 14px;
   background-color: var(--bg-default);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-400);
+  border-radius: 14px;
 }
 
 .ai-textarea {
-  inline-size: 100%;
-  field-sizing: content;
-  min-block-size: 2.6lh;
-  max-block-size: 7lh;
-  padding: 0;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: 22px;
+  max-block-size: 112px;
+  padding: 4px 0;
   border: 0;
   resize: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   background: transparent;
   color: var(--text-default);
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .ai-textarea:focus {
@@ -769,24 +829,13 @@ textarea {
   color: var(--text-tertiary);
 }
 
-.ai-composer-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.ai-composer-tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-100);
-}
-
 .send-btn {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 36px;
-  block-size: 36px;
+  inline-size: 30px;
+  block-size: 30px;
   border-radius: var(--radius-full);
   border: 0;
   background-color: var(--bg-disabled);

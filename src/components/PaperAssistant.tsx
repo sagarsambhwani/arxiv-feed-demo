@@ -9,9 +9,11 @@ import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  ExpandIcon,
   PaperStackIcon,
   PlusIcon,
   RefreshIcon,
+  ShrinkIcon,
   StopIcon,
 } from './Icons';
 import { MarkdownText } from './MarkdownText';
@@ -29,6 +31,7 @@ interface PaperAssistantProps {
   isQuotaDepleted: boolean;
   resetsIn: string;
   isLoading: boolean;
+  isExpanded?: boolean;
   isMobile: boolean;
   inert?: boolean;
   closeButtonRef: RefObject<HTMLButtonElement | null>;
@@ -38,6 +41,7 @@ interface PaperAssistantProps {
   onRetry?: (question: string) => void;
   onStop: () => void;
   onNewThread: () => void;
+  onToggleExpand?: () => void;
   onSaveQa?: (question: string, answer: string, source?: string | null) => void;
   onDeleteSavedQa?: (id: string) => void;
   onTrustFeedback?: (
@@ -74,6 +78,7 @@ export function PaperAssistant({
   isQuotaDepleted,
   resetsIn,
   isLoading,
+  isExpanded = false,
   isMobile,
   inert = false,
   closeButtonRef,
@@ -83,6 +88,7 @@ export function PaperAssistant({
   onRetry,
   onStop,
   onNewThread,
+  onToggleExpand,
   onSaveQa,
   onDeleteSavedQa,
   onTrustFeedback,
@@ -99,6 +105,7 @@ export function PaperAssistant({
   const titleId = useId();
   const panelRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasMountedRef = useRef(false);
@@ -120,6 +127,14 @@ export function PaperAssistant({
       setDraft('');
     }
   }, [paper?.id]);
+
+  // Auto-grow composer up to 112px and snap back to 1 compact line when empty
+  useEffect(() => {
+    const el = localTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = draft ? `${Math.min(el.scrollHeight, 112)}px` : '';
+  }, [draft]);
 
   useEffect(() => {
     const currentPaperId = paper?.id ?? null;
@@ -241,6 +256,18 @@ export function PaperAssistant({
           </div>
 
           <div className="ai-header-actions">
+            {!isMobile && onToggleExpand && (
+              <button
+                type="button"
+                className="icon-btn icon-btn--subtle icon-btn--sm"
+                aria-label={isExpanded ? 'Shrink Paper Assistant' : 'Expand Paper Assistant'}
+                aria-pressed={isExpanded}
+                title={isExpanded ? 'Shrink panel' : 'Expand panel'}
+                onClick={onToggleExpand}
+              >
+                {isExpanded ? <ShrinkIcon width={16} height={16} /> : <ExpandIcon width={16} height={16} />}
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn icon-btn--subtle icon-btn--sm"
@@ -585,32 +612,29 @@ export function PaperAssistant({
           </div>
         )}
 
-        <form ref={formRef} className="ai-composer" onSubmit={handleSubmit}>
-          <label htmlFor={inputId} className="visually-hidden">
-            Ask a question about this paper
-          </label>
-          <textarea
-            ref={inputRef}
-            id={inputId}
-            className="ai-textarea"
-            rows={2}
-            placeholder={
-              isQuotaDepleted
-                ? `Daily AI limit reached (resets in ${resetsIn}). Cached presets, flashcards & abstracts are still free.`
-                : 'Ask about methods, results, or limits…'
-            }
-            value={draft}
-            disabled={!paper || isQuotaDepleted}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={handleKeyDown}
-          />
-
-          <div className="ai-composer-toolbar">
-            <div className="ai-composer-tools">
-              <span className="composer-hint">
-                {hasRemoteBackend ? 'Grounded in abstract' : '0 tokens · Enter to send'}
-              </span>
-            </div>
+        <div className="ai-composer-stack">
+          <form ref={formRef} className="ai-composer" onSubmit={handleSubmit}>
+            <label htmlFor={inputId} className="visually-hidden">
+              Ask a question about this paper
+            </label>
+            <textarea
+              ref={(node) => {
+                localTextareaRef.current = node;
+                if (inputRef) inputRef.current = node;
+              }}
+              id={inputId}
+              className="ai-textarea"
+              rows={1}
+              placeholder={
+                isQuotaDepleted
+                  ? `Daily AI limit reached (resets in ${resetsIn}).`
+                  : 'Ask about methods, results, or limits…'
+              }
+              value={draft}
+              disabled={!paper || isQuotaDepleted}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={handleKeyDown}
+            />
 
             {isLoading ? (
               <button
@@ -620,7 +644,7 @@ export function PaperAssistant({
                 title="Stop"
                 onClick={onStop}
               >
-                <StopIcon width={16} height={16} />
+                <StopIcon width={14} height={14} />
               </button>
             ) : (
               <button
@@ -629,11 +653,14 @@ export function PaperAssistant({
                 aria-label="Send question"
                 disabled={!canSubmit}
               >
-                <ArrowUpIcon />
+                <ArrowUpIcon width={16} height={16} />
               </button>
             )}
-          </div>
-        </form>
+          </form>
+          <span className="composer-hint">
+            {hasRemoteBackend ? 'Grounded in abstract' : '0 tokens · Enter to send'}
+          </span>
+        </div>
       </div>
     </aside>
   );

@@ -270,6 +270,7 @@ export function App() {
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(getInitialIsMobile);
   const [assistantOpen, setAssistantOpen] = useState<boolean>(() => !getInitialIsMobile());
+  const [assistantExpanded, setAssistantExpanded] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [prefsOpen, setPrefsOpen] = useState<boolean>(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
@@ -1225,6 +1226,7 @@ export function App() {
     'app-shell',
     sidebarCollapsed ? 'is-sidebar-collapsed' : '',
     !assistantOpen ? 'is-assistant-closed' : '',
+    !isMobile && assistantOpen && assistantExpanded ? 'is-assistant-expanded' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -1343,6 +1345,7 @@ export function App() {
           isQuotaDepleted={isQuotaDepleted}
           resetsIn={resetsIn}
           isLoading={activePaper ? loadingPaperIds.has(activePaper.id) : false}
+          isExpanded={assistantExpanded}
           isMobile={isMobile}
           inert={hasModalOverlay}
           closeButtonRef={closeAssistantRef}
@@ -1358,6 +1361,7 @@ export function App() {
           onRetry={(question) => void handleSendQuestion(question)}
           onStop={() => handleStopQuestion()}
           onNewThread={handleNewThread}
+          onToggleExpand={() => setAssistantExpanded((prev) => !prev)}
           onSaveQa={handleSaveQa}
           onDeleteSavedQa={handleDeleteSavedQa}
           onTrustFeedback={handleTrustFeedback}
