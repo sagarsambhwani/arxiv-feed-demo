@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { useId, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { hasRemoteBackend } from '../services/paperAssistant';
 import type { FeedFilter, ThemeMode, UserProfile } from '../types/paper';
@@ -62,7 +62,68 @@ export function Sidebar({
   onToggleSidebar,
 }: SidebarProps) {
   const navRef = useRef<HTMLElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const brandId = useId();
+  const listboxId = useId();
+  const [catOpen, setCatOpen] = useState(false);
+
+  const catOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All categories', count: totalPapersCount },
+      ...categories.map((cat) => ({ value: cat, label: cat, count: categoryCounts?.[cat] })),
+    ],
+    [categories, categoryCounts, totalPapersCount],
+  );
+  const activeCatOption = catOptions.find((o) => o.value === selectedCategory) ?? catOptions[0];
+  const [activeOptionIdx, setActiveOptionIdx] = useState(0);
+
+  useEffect(() => {
+    if (!catOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setCatOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [catOpen]);
+
+  const openCategoryMenu = () => {
+    const idx = Math.max(
+      0,
+      catOptions.findIndex((o) => o.value === selectedCategory),
+    );
+    setActiveOptionIdx(idx);
+    setCatOpen(true);
+  };
+
+  const handleCategoryKeyDown = (event: React.KeyboardEvent) => {
+    if (!catOpen) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openCategoryMenu();
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setCatOpen(false);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveOptionIdx((prev) => (prev + 1) % catOptions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveOptionIdx((prev) => (prev <= 0 ? catOptions.length - 1 : prev - 1));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      const chosen = catOptions[activeOptionIdx];
+      if (chosen) {
+        setCatOpen(false);
+        handleCategorySelect(chosen.value);
+      }
+    }
+  };
 
   useFocusTrap(isMobile, navRef, onToggleSidebar, { restoreFocusRef });
 
@@ -163,27 +224,73 @@ export function Sidebar({
         </li>
       </ul>
 
-      <div className="sidebar-categories">
-        <label className="sidebar-section-label" htmlFor="sidebar-category-select">
+      <div className="sidebar-categories" ref={dropdownRef}>
+        <span className="sidebar-section-label" id="categories-label">
           Category
-        </label>
-        <div className="sidebar-select-wrap">
-          <select
+        </span>
+        <div className="cat-dropdown">
+          <button
             id="sidebar-category-select"
-            className="sidebar-select"
-            value={selectedCategory}
-            onChange={(e) => handleCategorySelect(e.target.value)}
+            type="button"
+            className={`cat-trigger ${catOpen ? 'is-open' : ''}`}
+            aria-haspopup="listbox"
+            aria-expanded={catOpen}
+            aria-controls={listboxId}
+            aria-labelledby="categories-label sidebar-category-select"
+            onClick={() => (catOpen ? setCatOpen(false) : openCategoryMenu())}
+            onKeyDown={handleCategoryKeyDown}
           >
-            <option value="all">
-              All categories{typeof totalPapersCount === 'number' ? ` (${totalPapersCount})` : ''}
-            </option>
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-                {categoryCounts?.[cat] ? ` (${categoryCounts[cat]})` : ''}
-              </option>
-            ))}
-          </select>
+            <span className="cat-trigger-label">{activeCatOption.label}</span>
+            <span className="cat-trigger-meta">
+              {typeof activeCatOption.count === 'number' && (
+                <span className="cat-count">{activeCatOption.count}</span>
+              )}
+              <span className="cat-caret" aria-hidden="true">
+                {catOpen ? '▴' : '▾'}
+              </span>
+            </span>
+          </button>
+
+          {catOpen && (
+            <ul
+              id={listboxId}
+              className="cat-menu soft-scroll"
+              role="listbox"
+              aria-labelledby="categories-label"
+              tabIndex={-1}
+              onKeyDown={handleCategoryKeyDown}
+            >
+              {catOptions.map((opt, idx) => {
+                const isSelected = opt.value === selectedCategory;
+                const isActive = idx === activeOptionIdx;
+                return (
+                  <li key={opt.value} role="presentation">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`cat-option ${isSelected ? 'is-selected' : ''} ${isActive ? 'is-active' : ''}`}
+                      onMouseEnter={() => setActiveOptionIdx(idx)}
+                      onClick={() => {
+                        setCatOpen(false);
+                        handleCategorySelect(opt.value);
+                      }}
+                    >
+                      <span className="cat-option-left">
+                        <span className="cat-check" aria-hidden="true">
+                          {isSelected ? '✓' : ''}
+                        </span>
+                        <span>{opt.label}</span>
+                      </span>
+                      {typeof opt.count === 'number' && (
+                        <span className="cat-count">{opt.count}</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
 
