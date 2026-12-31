@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { useId, useRef } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { hasRemoteBackend } from '../services/paperAssistant';
 import type { FeedFilter, ThemeMode, UserProfile } from '../types/paper';
 import {
   CloseIcon,
@@ -17,6 +18,8 @@ interface SidebarProps {
   favoritesCount: number;
   reviewedToday: number;
   categories: string[];
+  categoryCounts?: Record<string, number>;
+  totalPapersCount?: number;
   selectedCategory: string;
   theme: ThemeMode;
   hasCustomPrefs: boolean;
@@ -40,6 +43,8 @@ export function Sidebar({
   favoritesCount,
   reviewedToday,
   categories,
+  categoryCounts,
+  totalPapersCount,
   selectedCategory,
   theme,
   hasCustomPrefs,
@@ -159,36 +164,38 @@ export function Sidebar({
       </ul>
 
       <div className="sidebar-categories">
-        <p className="sidebar-section-label" id="categories-label">
-          Categories
-        </p>
-        <div className="category-chips" role="group" aria-labelledby="categories-label">
-          <button
-            type="button"
-            className={`category-chip ${selectedCategory === 'all' ? 'is-selected' : ''}`}
-            aria-pressed={selectedCategory === 'all'}
-            onClick={() => handleCategorySelect('all')}
+        <label className="sidebar-section-label" htmlFor="sidebar-category-select">
+          Category
+        </label>
+        <div className="sidebar-select-wrap">
+          <select
+            id="sidebar-category-select"
+            className="sidebar-select"
+            value={selectedCategory}
+            onChange={(e) => handleCategorySelect(e.target.value)}
           >
-            All
-          </button>
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`category-chip ${selectedCategory === cat ? 'is-selected' : ''}`}
-              aria-pressed={selectedCategory === cat}
-              onClick={() => handleCategorySelect(cat)}
-            >
-              {cat}
-            </button>
-          ))}
+            <option value="all">
+              All categories{typeof totalPapersCount === 'number' ? ` (${totalPapersCount})` : ''}
+            </option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+                {categoryCounts?.[cat] ? ` (${categoryCounts[cat]})` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="sidebar-select-caret" aria-hidden="true">
+            ▾
+          </span>
         </div>
       </div>
 
       <div className="sidebar-bottom">
-        <div className="sidebar-progress">
-          <span>{reviewedToday} reviewed today</span>
-        </div>
+        {hasRemoteBackend && (
+          <div className="sidebar-progress">
+            <span>{reviewedToday} reviewed today</span>
+          </div>
+        )}
 
         <button
           type="button"

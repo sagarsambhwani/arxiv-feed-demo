@@ -586,6 +586,12 @@ export function App() {
     return Array.from(new Set(papers.map((p) => p.category)));
   }, [papers]);
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of papers) counts[p.category] = (counts[p.category] ?? 0) + 1;
+    return counts;
+  }, [papers]);
+
   const visiblePapers = useMemo(() => {
     return sourcePool.filter((paper) => {
       if (filter === 'feed' && skippedIds.has(paper.id) && !starredIds.has(paper.id)) {
@@ -1248,6 +1254,8 @@ export function App() {
           favoritesCount={starredIds.size}
           reviewedToday={reviewedToday}
           categories={categories}
+          categoryCounts={categoryCounts}
+          totalPapersCount={papers.length}
           selectedCategory={selectedCategory}
           theme={theme}
           hasCustomPrefs={hasCustomPrefs}
