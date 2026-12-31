@@ -51,7 +51,7 @@ interface PaperAssistantProps {
   onAnnounce?: (message: string) => void;
 }
 
-const MATH_HINT_RE = /equation|theorem|proof|bound|algorithm|loss|objective|gradient|optimization|matrix|variational|diffusion|probability|stochastic|convergence|complexity|formula|derivation/i;
+const MATH_HINT_RE = /\b(?:equation|theorem|proof|bound|algorithm|loss|objective|gradient|optimization|matrix|variational|diffusion|probability|stochastic|convergence|complexity|formula|derivation)s?\b/i;
 
 const PROMPT_TO_PRESET_KEY: Record<string, string> = {
   'Summarize paper': 'summarize',
