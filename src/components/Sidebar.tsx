@@ -29,6 +29,7 @@ interface SidebarProps {
   onSelectCategory: (category: string) => void;
   onOpenSearch: () => void;
   onOpenPreferences: () => void;
+  onOpenSystems?: () => void;
   onToggleTheme: () => void;
   onToggleSidebar: () => void;
 }
@@ -51,6 +52,7 @@ export function Sidebar({
   onSelectCategory,
   onOpenSearch,
   onOpenPreferences,
+  onOpenSystems,
   onToggleTheme,
   onToggleSidebar,
 }: SidebarProps) {
@@ -199,6 +201,20 @@ export function Sidebar({
           <SlidersIcon width={16} height={16} />
           <span>{hasCustomPrefs ? 'Edit topics & keywords' : 'Customize feed'}</span>
         </button>
+
+        {onOpenSystems && (
+          <button
+            type="button"
+            className="sidebar-systems-btn"
+            onClick={() => {
+              onOpenSystems();
+              if (isMobile) onToggleSidebar();
+            }}
+          >
+            <span>How it runs</span>
+            <span className="sidebar-systems-tag">metrics</span>
+          </button>
+        )}
       </div>
     </nav>
   );

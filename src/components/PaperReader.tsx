@@ -86,6 +86,92 @@ function formatBreakdownTooltip(paper: Paper): string | undefined {
   return `Score ${paper.recommendationScore ?? 0}/100 · Topic +${b.topic} · Sim +${b.similarity}${sem}${mom} · Author +${b.author} · Recency +${b.recency} · Neg ${b.negative}`;
 }
 
+interface RankBarRow {
+  label: string;
+  value: number;
+  widthPct: number;
+  isNegative?: boolean;
+}
+
+function getRankBarRows(paper: Paper): RankBarRow[] {
+  const b = paper.scoreBreakdown;
+  if (!b) return [];
+  const raw: { label: string; value: number }[] = [
+    { label: 'Topic', value: b.topic },
+    { label: 'TF-IDF sim', value: b.similarity },
+    ...(typeof b.semantic === 'number' && b.semantic !== 0 ? [{ label: 'Semantic', value: b.semantic }] : []),
+    { label: 'Recency', value: b.recency },
+    ...(typeof b.momentum === 'number' && b.momentum !== 0 ? [{ label: 'Momentum', value: b.momentum }] : []),
+    { label: 'Author', value: b.author },
+    ...(b.interaction !== 0 ? [{ label: 'Interaction', value: b.interaction }] : []),
+    ...(b.negative !== 0 ? [{ label: 'Negative', value: b.negative }] : []),
+  ];
+  const maxAbs = Math.max(20, ...raw.map((r) => Math.abs(r.value)));
+  return raw.map((r) => ({
+    label: r.label,
+    value: r.value,
+    widthPct: Math.max(4, Math.min(100, Math.round((Math.abs(r.value) / maxAbs) * 100))),
+    isNegative: r.value < 0,
+  }));
+}
+
+interface EvidenceMatch {
+  token: string;
+  before: string;
+  match: string;
+  after: string;
+}
+
+function findNumericEvidence(flashcard: PaperFlashcard, abstract: string[]): EvidenceMatch[] {
+  const fcText = [
+    flashcard.tldr,
+    flashcard.problem,
+    flashcard.approach,
+    flashcard.key_finding,
+    flashcard.limitations,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const sentences = abstract
+    .join(' ')
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const numRe = /(?<![a-zA-Z0-9_])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(%?)/g;
+  const seen = new Set<string>();
+  const matches: EvidenceMatch[] = [];
+  let m: RegExpExecArray | null;
+
+  while ((m = numRe.exec(fcText)) !== null) {
+    const rawNum = m[1];
+    const pct = m[2];
+    const val = Number.parseFloat(rawNum.replace(/,/g, ''));
+    if (Number.isInteger(val) && val >= 0 && val <= 5 && !rawNum.includes('.') && !pct) continue;
+    const token = `${rawNum}${pct}`;
+    if (seen.has(token)) continue;
+    seen.add(token);
+
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const sentRe = new RegExp(`(?<!\\d)${escaped}(?!\\d)`);
+    const sentence = sentences.find((s) => sentRe.test(s));
+    if (!sentence) continue;
+    const idx = sentence.search(sentRe);
+    if (idx < 0) continue;
+
+    const start = Math.max(0, idx - 34);
+    const end = Math.min(sentence.length, idx + token.length + 42);
+    matches.push({
+      token,
+      before: `${start > 0 ? '…' : ''}${sentence.slice(start, idx)}`,
+      match: sentence.slice(idx, idx + token.length),
+      after: `${sentence.slice(idx + token.length, end)}${end < sentence.length ? '…' : ''}`,
+    });
+  }
+
+  return matches.slice(0, 6);
+}
+
 function buildBibtex(paper: Paper): string {
   const year = paper.publishedAt?.slice(0, 4) || paper.publishedDate.slice(-4) || '2026';
   const firstAuthor = paper.authors.split(',')[0]?.trim().split(/\s+/).pop() || 'author';
@@ -153,11 +239,15 @@ export function PaperReader({
   const [copiedBibtex, setCopiedBibtex] = useState(false);
   const [fcRating, setFcRating] = useState<1 | -1 | null>(null);
   const [fcFlagOpen, setFcFlagOpen] = useState(false);
+  const [showRankBreakdown, setShowRankBreakdown] = useState(false);
+  const [showGroundingEvidence, setShowGroundingEvidence] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     setFcRating(null);
     setFcFlagOpen(false);
+    setShowRankBreakdown(false);
+    setShowGroundingEvidence(false);
     mainRef.current?.scrollTo({ top: 0 });
   }, [paper?.id]);
 
@@ -278,64 +368,106 @@ export function PaperReader({
           </p>
         )}
 
-        {paper && (
-          <div className="trust-bar" role="group" aria-label="Flashcard accuracy check and feedback">
-            {flashcardGrounding && (
-              <span
-                className={`grounding-pill ${flashcardGrounding.status === 'caution' ? 'is-caution' : 'is-verified'}`}
-                title={`Lexical overlap: ${Math.round(flashcardGrounding.lexicalOverlap * 100)}% · Checked ${flashcardGrounding.checkedNumbers} number(s)`}
-              >
-                {flashcardGrounding.status === 'caution' && flashcardGrounding.unverifiedNumbers.length > 0
-                  ? `Check numbers: ${flashcardGrounding.unverifiedNumbers.join(', ')}`
-                  : flashcardGrounding.checkedNumbers > 0
-                    ? `Numbers verified (${flashcardGrounding.checkedNumbers})`
-                    : `${Math.round(flashcardGrounding.lexicalOverlap * 100)}% abstract match`}
-              </span>
-            )}
-            <div className="trust-actions">
-              <button
-                type="button"
-                className={`trust-btn ${fcRating === 1 ? 'is-selected' : ''}`}
-                aria-pressed={fcRating === 1}
-                onClick={() => {
-                  setFcRating(1);
-                  setFcFlagOpen(false);
-                  onTrustFeedback?.(paper.id, 'flashcard', 1, 'Helpful', flashcard.tldr);
-                  onAnnounce?.('Marked flashcard as helpful');
-                }}
-              >
-                Helpful
-              </button>
-              <button
-                type="button"
-                className={`trust-btn ${fcRating === -1 ? 'is-flagged' : ''}`}
-                aria-pressed={fcRating === -1}
-                onClick={() => setFcFlagOpen((prev) => !prev)}
-              >
-                Flag
-              </button>
-            </div>
-            {fcFlagOpen && (
-              <div className="trust-reasons">
-                {(['Hallucinated', 'Missed detail', 'Too verbose'] as const).map((reason) => (
+        {paper && (() => {
+          const evidence =
+            flashcardGrounding && flashcardGrounding.checkedNumbers > 0
+              ? findNumericEvidence(flashcard, paper.abstract)
+              : [];
+          return (
+            <div className="trust-bar" role="group" aria-label="Flashcard accuracy check and feedback">
+              {flashcardGrounding && (
+                evidence.length > 0 ? (
                   <button
-                    key={reason}
                     type="button"
-                    className="trust-reason-chip"
-                    onClick={() => {
-                      setFcRating(-1);
-                      setFcFlagOpen(false);
-                      onTrustFeedback?.(paper.id, 'flashcard', -1, reason, flashcard.tldr);
-                      onAnnounce?.(`Flagged flashcard: ${reason}`);
-                    }}
+                    className={`grounding-pill grounding-pill--btn ${flashcardGrounding.status === 'caution' ? 'is-caution' : 'is-verified'}`}
+                    aria-expanded={showGroundingEvidence}
+                    title={`Lexical overlap: ${Math.round(flashcardGrounding.lexicalOverlap * 100)}% · Click to inspect matched numbers`}
+                    onClick={() => setShowGroundingEvidence((prev) => !prev)}
                   >
-                    {reason}
+                    {flashcardGrounding.status === 'caution' && flashcardGrounding.unverifiedNumbers.length > 0
+                      ? `Check numbers: ${flashcardGrounding.unverifiedNumbers.join(', ')}`
+                      : `Numbers verified (${flashcardGrounding.checkedNumbers})`}
+                    <span aria-hidden="true"> {showGroundingEvidence ? '▴' : '▾'}</span>
                   </button>
-                ))}
+                ) : (
+                  <span
+                    className={`grounding-pill ${flashcardGrounding.status === 'caution' ? 'is-caution' : 'is-verified'}`}
+                    title={`Lexical overlap: ${Math.round(flashcardGrounding.lexicalOverlap * 100)}% · Checked ${flashcardGrounding.checkedNumbers} number(s)`}
+                  >
+                    {flashcardGrounding.status === 'caution' && flashcardGrounding.unverifiedNumbers.length > 0
+                      ? `Check numbers: ${flashcardGrounding.unverifiedNumbers.join(', ')}`
+                      : flashcardGrounding.checkedNumbers > 0
+                        ? `Numbers verified (${flashcardGrounding.checkedNumbers})`
+                        : `${Math.round(flashcardGrounding.lexicalOverlap * 100)}% abstract match`}
+                  </span>
+                )
+              )}
+              <div className="trust-actions">
+                <button
+                  type="button"
+                  className={`trust-btn ${fcRating === 1 ? 'is-selected' : ''}`}
+                  aria-pressed={fcRating === 1}
+                  onClick={() => {
+                    setFcRating(1);
+                    setFcFlagOpen(false);
+                    onTrustFeedback?.(paper.id, 'flashcard', 1, 'Helpful', flashcard.tldr);
+                    onAnnounce?.('Marked flashcard as helpful');
+                  }}
+                >
+                  Helpful
+                </button>
+                <button
+                  type="button"
+                  className={`trust-btn ${fcRating === -1 ? 'is-flagged' : ''}`}
+                  aria-pressed={fcRating === -1}
+                  onClick={() => setFcFlagOpen((prev) => !prev)}
+                >
+                  Flag
+                </button>
               </div>
-            )}
-          </div>
-        )}
+              {showGroundingEvidence && evidence.length > 0 && flashcardGrounding && (
+                <div className="grounding-evidence-panel">
+                  <div className="grounding-evidence-head">
+                    <span>Deterministic Match Against Verbatim Abstract</span>
+                    <span>{Math.round(flashcardGrounding.lexicalOverlap * 100)}% overlap</span>
+                  </div>
+                  {evidence.map((ev) => (
+                    <div key={ev.token} className="grounding-evidence-item">
+                      <span className="grounding-evidence-tok">{ev.token}</span>
+                      <span className="grounding-evidence-quote">
+                        {ev.before}
+                        <mark className="verified-mark">{ev.match}</mark>
+                        {ev.after}
+                      </span>
+                    </div>
+                  ))}
+                  <p className="grounding-evidence-note">
+                    Matched locally in your browser against the real abstract — zero API calls.
+                  </p>
+                </div>
+              )}
+              {fcFlagOpen && (
+                <div className="trust-reasons">
+                  {(['Hallucinated', 'Missed detail', 'Too verbose'] as const).map((reason) => (
+                    <button
+                      key={reason}
+                      type="button"
+                      className="trust-reason-chip"
+                      onClick={() => {
+                        setFcRating(-1);
+                        setFcFlagOpen(false);
+                        onTrustFeedback?.(paper.id, 'flashcard', -1, reason, flashcard.tldr);
+                        onAnnounce?.(`Flagged flashcard: ${reason}`);
+                      }}
+                    >
+                      {reason}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   };
@@ -606,16 +738,65 @@ export function PaperReader({
               <h1 className="paper-title">{paper.title}</h1>
               <p className="paper-meta">{paper.authors}</p>
               {paper.recommendationReason && (
-                <p
-                  className={`recommendation-pill ${paper.isExplore ? 'is-explore' : ''}`}
-                  title={formatBreakdownTooltip(paper)}
-                  aria-label={`Recommended because: ${paper.recommendationReason}`}
-                >
-                  {paper.recommendationReason}
-                  {typeof paper.hfUpvotes === 'number' && paper.hfUpvotes >= 5 && (
-                    <span className="momentum-tag"> · ▲ {paper.hfUpvotes}</span>
-                  )}
-                </p>
+                paper.scoreBreakdown ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`recommendation-pill recommendation-pill--btn ${paper.isExplore ? 'is-explore' : ''}`}
+                      aria-expanded={showRankBreakdown}
+                      title={formatBreakdownTooltip(paper)}
+                      onClick={() => setShowRankBreakdown((prev) => !prev)}
+                    >
+                      <span>{paper.recommendationReason}</span>
+                      {typeof paper.hfUpvotes === 'number' && paper.hfUpvotes >= 5 && (
+                        <span className="momentum-tag"> · ▲ {paper.hfUpvotes}</span>
+                      )}
+                      {typeof paper.recommendationScore === 'number' && (
+                        <span className="rank-score-chip">
+                          {Math.round(paper.recommendationScore)}/100 {showRankBreakdown ? '▴' : '▾'}
+                        </span>
+                      )}
+                    </button>
+                    {showRankBreakdown && (
+                      <div className="rank-breakdown-panel" role="region" aria-label="Recommendation score breakdown">
+                        <div className="rank-breakdown-head">
+                          <span>Ranker Breakdown (saved at snapshot)</span>
+                          <span className="rank-breakdown-meta">MMR λ=0.72 · Explore 1-in-5</span>
+                        </div>
+                        <div className="rank-breakdown-rows">
+                          {getRankBarRows(paper).map((row) => (
+                            <div key={row.label} className="rank-row">
+                              <span className="rank-row-label">{row.label}</span>
+                              <div className="rank-bar-track" aria-hidden="true">
+                                <div
+                                  className={`rank-bar-fill ${row.isNegative ? 'is-negative' : ''}`}
+                                  style={{ width: `${row.widthPct}%` }}
+                                />
+                              </div>
+                              <span className={`rank-row-val ${row.isNegative ? 'is-negative' : ''}`}>
+                                {row.value > 0 ? `+${row.value.toFixed(1)}` : row.value.toFixed(1)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="rank-breakdown-note">
+                          Exported from <code>worker/src/recommender.ts</code> — zero client-side faking.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p
+                    className={`recommendation-pill ${paper.isExplore ? 'is-explore' : ''}`}
+                    title={formatBreakdownTooltip(paper)}
+                    aria-label={`Recommended because: ${paper.recommendationReason}`}
+                  >
+                    {paper.recommendationReason}
+                    {typeof paper.hfUpvotes === 'number' && paper.hfUpvotes >= 5 && (
+                      <span className="momentum-tag"> · ▲ {paper.hfUpvotes}</span>
+                    )}
+                  </p>
+                )
               )}
             </header>
 

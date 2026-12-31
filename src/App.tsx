@@ -6,6 +6,7 @@ import { PaperAssistant } from './components/PaperAssistant';
 import { PaperReader } from './components/PaperReader';
 import { PreferencesDialog } from './components/PreferencesDialog';
 import { Sidebar } from './components/Sidebar';
+import { SystemsDialog } from './components/SystemsDialog';
 import { INITIAL_CHATS, INITIAL_PAPERS } from './data/papers';
 import { useOfflineStatus } from './hooks/useOfflineStatus';
 import { useQuota } from './hooks/useQuota';
@@ -273,6 +274,7 @@ export function App() {
   const [assistantExpanded, setAssistantExpanded] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [prefsOpen, setPrefsOpen] = useState<boolean>(false);
+  const [systemsOpen, setSystemsOpen] = useState<boolean>(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
 
   const [chatsByPaper, setChatsByPaper] = useState<Record<string, ChatMessage[]>>(() =>
@@ -1155,7 +1157,7 @@ export function App() {
     setAssistantOpen(true);
   };
 
-  const hasModalOverlay = searchOpen || prefsOpen;
+  const hasModalOverlay = searchOpen || prefsOpen || systemsOpen;
   const hasMobileOverlay = isMobile && (!sidebarCollapsed || assistantOpen);
   const isMainInert = hasModalOverlay || hasMobileOverlay;
 
@@ -1168,6 +1170,7 @@ export function App() {
         event.altKey ||
         searchOpen ||
         prefsOpen ||
+        systemsOpen ||
         hasMobileOverlay
       ) {
         return;
@@ -1218,6 +1221,7 @@ export function App() {
     assistantOpen,
     searchOpen,
     prefsOpen,
+    systemsOpen,
     hasMobileOverlay,
     isMobile,
   ]);
@@ -1259,6 +1263,7 @@ export function App() {
             setPrefsSaveError(null);
             setPrefsOpen(true);
           }}
+          onOpenSystems={() => setSystemsOpen(true)}
           onToggleTheme={() => {
             setHasThemeOverride(true);
             setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -1408,6 +1413,8 @@ export function App() {
           }}
         />
       )}
+
+      {systemsOpen && <SystemsDialog onClose={() => setSystemsOpen(false)} />}
 
       {undoToast && (
         <div className="undo-toast" role="status" aria-live="polite">
